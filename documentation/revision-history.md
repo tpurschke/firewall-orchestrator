@@ -1,5 +1,10 @@
 # Firewall Orchestrator Revision History
 
+## 10.0.1 - 04.12.2026
+- database: store the defaults of the label settings labelBasedModelling (false), ruleLabelDisplayMode (LabelColumns)
+  and showRuleLevelLabels (true) in the config table on new and upgraded installations, like the other label
+  settings; before, only the code defaults applied until the settings were saved
+
 ## 10.0.0 - 30.10.2026
 - database: add schema labelling for generic key/value labels (e.g. Guardicore labels, app roles, stages) as the
   basis of the Guardicore integration (issue #4949): label keys and values, a label change history

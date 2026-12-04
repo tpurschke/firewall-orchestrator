@@ -90,6 +90,7 @@ namespace FWO.Test
         private string fillConfig = "";
         private string fillStm = "";
         private string upgrade = "";
+        private string allUpgrades = "";
         private List<JsonNode> metadataTables = [];
 
         [OneTimeSetUp]
@@ -102,6 +103,7 @@ namespace FWO.Test
             fillConfig = ReadFile(kCreationDirectory, kFillConfigFile);
             fillStm = ReadFile(kCreationDirectory, kFillStmFile);
             upgrade = ReadLabellingUpgrade();
+            allUpgrades = ReadAllUpgrades();
             JsonNode metadata = JsonNode.Parse(ReadFile(kMetadataDirectory, kMetadataFile))
                 ?? throw new AssertionException("The Hasura metadata is empty.");
             metadataTables = [.. Nodes(metadata["args"]?["metadata"]?["sources"])
@@ -390,6 +392,32 @@ namespace FWO.Test
             });
         }
 
+        /// <summary>
+        /// New and upgraded installations store the defaults of all label settings, label-based modelling switched off.
+        /// The upgrade may come from any version (e.g. 10.0.1 added the settings 10.0.0 left to the code defaults).
+        /// </summary>
+        [Test]
+        public void Config_StoresTheDefaultsOfTheLabelSettings()
+        {
+            List<string> settings =
+            [
+                "('labelBasedModelling', 'false', 0)",
+                "('labelModellingMode', 'Standard', 0)",
+                "('appLabelValueFormat', '{id}', 0)",
+                "('groupLabelValueFormat', '{id}', 0)",
+                "('ruleLabelDisplayMode', 'LabelColumns', 0)",
+                "('showRuleLevelLabels', 'true', 0)"
+            ];
+            Assert.Multiple(() =>
+            {
+                foreach (string setting in settings)
+                {
+                    Assert.That(fillConfig, Does.Contain(setting), setting);
+                    Assert.That(allUpgrades, Does.Contain(setting + " ON CONFLICT DO NOTHING;"), setting);
+                }
+            });
+        }
+
         private static JsonNode? Permission(JsonNode table, string kind, string role)
         {
             return Permissions(table, kind).FirstOrDefault(permission => permission["role"]?.GetValue<string>() == role);
@@ -589,6 +617,24 @@ namespace FWO.Test
                 }
             }
             Assert.Ignore($"{fileName} is not reachable in this environment, so the labelling schema cannot be checked.");
+            return "";
+        }
+
+        /// <summary>
+        /// Reads all upgrade scripts, joined in one text.
+        /// </summary>
+        /// <returns>The content of all upgrade scripts.</returns>
+        private static string ReadAllUpgrades()
+        {
+            for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            {
+                DirectoryInfo upgradeDirectory = new(Path.Combine(directory.FullName, kUpgradeDirectory));
+                if (upgradeDirectory.Exists)
+                {
+                    return string.Join(Environment.NewLine, upgradeDirectory.GetFiles("*.sql").Select(file => File.ReadAllText(file.FullName)));
+                }
+            }
+            Assert.Ignore("The upgrade scripts are not reachable in this environment, so the upgrade seeds cannot be checked.");
             return "";
         }
 

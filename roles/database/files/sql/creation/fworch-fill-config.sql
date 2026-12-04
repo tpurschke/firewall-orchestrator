@@ -206,6 +206,11 @@ INSERT INTO config (config_key, config_value, config_user) VALUES ('appLabelKey'
 INSERT INTO config (config_key, config_value, config_user) VALUES ('appLabelValueFormat', '{id}', 0);
 INSERT INTO config (config_key, config_value, config_user) VALUES ('groupLabelValueFormat', '{id}', 0);
 INSERT INTO config (config_key, config_value, config_user) VALUES ('labelModellingMode', 'Standard', 0);
+-- labels as source and destination of connections (off by default); Hasura only lets modellers assign labels while it is 'true'
+INSERT INTO config (config_key, config_value, config_user) VALUES ('labelBasedModelling', 'false', 0);
+-- how rule-based reports show the labels of rules
+INSERT INTO config (config_key, config_value, config_user) VALUES ('ruleLabelDisplayMode', 'LabelColumns', 0);
+INSERT INTO config (config_key, config_value, config_user) VALUES ('showRuleLevelLabels', 'true', 0);
 
 -- keys of personal settings (properties marked [UserConfigData] in ConfigData.cs)
 INSERT INTO config_user_key (config_key) VALUES ('maxMessages');
