@@ -435,6 +435,78 @@ namespace FWO.Test
             });
         }
 
+        [Test]
+        public async Task ImportsMissing_TimeoutNotReached_LogsCheckDetailsDecisionAndTimeout()
+        {
+            ConditionalApiConnection apiConnection = new() { StateChanges = [EnteredMinutesAgo(5)] };
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+                await Perform(apiConnection, CreateParams(ToBeCalled.RolloutCheck, WfStateAction.RemainStateId, checkResultLabel: kResultLabel)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("Debug - Rollout Check"));
+                Assert.That(log, Does.Contain($"Rollout check runs for ticket {kTicketId} in state {kCheckedState} (Ticket {kTicketId})."));
+                Assert.That(log, Does.Contain($"Ticket {kTicketId}: involved managements 1, latest successful imports"));
+                Assert.That(log, Does.Contain($"Ticket {kTicketId} in state {kCheckedState}: not passed; review start {Format(kImplementationDone)} (latest stop date of the tasks)"));
+                Assert.That(log, Does.Contain("MDS (1): missing, no successful import"));
+                Assert.That(log, Does.Contain($"result stored under label '{kResultLabel}'"));
+                Assert.That(log, Does.Contain($"Ticket {kTicketId} is in state {kCheckedState} since"));
+                Assert.That(log, Does.Contain($"(5 minutes); the timeout of {kTimeoutMinutes} minutes is not reached."));
+                Assert.That(log, Does.Contain($"RolloutCheck of Ticket {kTicketId} in state {kCheckedState} not passed; target: remain in state."));
+            });
+        }
+
+        [Test]
+        public async Task AllImported_LogsPassedDecisionAndMove()
+        {
+            ConditionalApiConnection apiConnection = new() { StateChanges = [EnteredMinutesAgo(5)], Imports = [ImportAfterImplementation()] };
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+                await Perform(apiConnection, CreateParams(ToBeCalled.RolloutCheck, WfStateAction.RemainStateId)));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain($"Ticket {kTicketId} in state {kCheckedState}: passed;"));
+                Assert.That(log, Does.Contain($"MDS (1): imported, latest successful import started {Format(kImplementationDone.AddMinutes(5))}"));
+                Assert.That(log, Does.Contain($"RolloutCheck of Ticket {kTicketId} in state {kCheckedState} passed; target: state {kPassedState}."));
+                Assert.That(log, Does.Contain($"Action '{kActionName}' moved Ticket {kTicketId} from state {kCheckedState} to state {kPassedState}, with ticket comment."));
+            });
+        }
+
+        [Test]
+        public async Task TimedOut_ImportsMissing_LogsErrorStateDecision()
+        {
+            ConditionalApiConnection apiConnection = new() { StateChanges = [EnteredMinutesAgo(kTimeoutMinutes + 1)] };
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+                await Perform(apiConnection, CreateParams(ToBeCalled.RolloutCheck, WfStateAction.RemainStateId)));
+
+            Assert.That(log, Does.Contain($"RolloutCheck of Ticket {kTicketId} in state {kCheckedState} not passed and an error condition applies; "
+                + $"target: state {kErrorState} (error state)."));
+        }
+
+        [Test]
+        public async Task WithoutTimeout_LogsThatTheErrorStateIsNotUsed()
+        {
+            ConditionalApiConnection apiConnection = new();
+
+            string log = await ConsoleOutput.CaptureAsync(async () =>
+                await Perform(apiConnection, CreateParams(ToBeCalled.RolloutCheck, WfStateAction.RemainStateId, timeoutMinutes: null)));
+
+            Assert.That(log, Does.Contain($"No timeout is set for Ticket {kTicketId}; the error state is not used."));
+        }
+
+        [Test]
+        public async Task NotPassedTargetMissing_LogsThatTheObjectRemains()
+        {
+            ConditionalApiConnection apiConnection = new() { StateChanges = [EnteredMinutesAgo(5)] };
+
+            string log = await ConsoleOutput.CaptureAsync(async () => await Perform(apiConnection, CreateParams(ToBeCalled.RolloutCheck, 99)));
+
+            Assert.That(log, Does.Contain($"Action '{kActionName}': target state 99 does not exist; Ticket {kTicketId} remains in state {kCheckedState}."));
+        }
+
         private sealed class FixedPolicyChecker(bool compliant) : IRequestedRulePolicyChecker
         {
             public bool Called { get; private set; }

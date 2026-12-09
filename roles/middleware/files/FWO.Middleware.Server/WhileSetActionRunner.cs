@@ -42,18 +42,30 @@ namespace FWO.Middleware.Server
             Dictionary<int, List<WfStateAction>> actionsByState = GetWhileSetTicketActions(states);
             if (actionsByState.Count == 0)
             {
+                Log.WriteDebug(kLogTitle, "No state has 'While set' actions that are performed; nothing to do.");
                 return [];
             }
+            Log.WriteDebug(kLogTitle, $"States with 'While set' actions: {DescribeActionsByState(actionsByState)}.");
 
             List<WfTicket> tickets = await apiConnection.SendQueryAsync<List<WfTicket>>(RequestQueries.getTicketIdsByStates,
                 new { stateIds = actionsByState.Keys.Order().ToList() }) ?? [];
+            List<WfTicket> ticketsInStates = [.. tickets.Where(ticket => actionsByState.ContainsKey(ticket.StateId))];
+            Log.WriteDebug(kLogTitle, $"{ticketsInStates.Count} ticket(s) in these states"
+                + (ticketsInStates.Count == 0 ? "." : $": {string.Join(", ", ticketsInStates.Select(ticket => $"{ticket.Id} (state {ticket.StateId})"))}."));
             List<string> failures = [];
-            foreach (WfTicket ticket in tickets.Where(ticket => actionsByState.ContainsKey(ticket.StateId)))
+            foreach (WfTicket ticket in ticketsInStates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await RunTicketActions(ticket, actionsByState[ticket.StateId], failures);
             }
+            Log.WriteDebug(kLogTitle, $"Run finished: {ticketsInStates.Count} ticket(s) processed, {failures.Count} failure(s).");
             return failures;
+        }
+
+        private static string DescribeActionsByState(Dictionary<int, List<WfStateAction>> actionsByState)
+        {
+            return string.Join("; ", actionsByState.OrderBy(entry => entry.Key).Select(entry =>
+                $"state {entry.Key}: {string.Join(", ", entry.Value.Select(action => $"'{action.Name}' ({action.Id})"))}"));
         }
 
         /// <summary>
@@ -123,6 +135,7 @@ namespace FWO.Middleware.Server
                     return;
                 }
 
+                Log.WriteDebug(kLogTitle, $"Ticket {ticket.Id} in state {ticket.StateId}: action '{action.Name}' ({action.Id}) result {result}.");
                 if (result == WhileSetActionResult.Failed)
                 {
                     failures.Add($"Ticket {ticket.Id}, action '{action.Name}' could not be performed");

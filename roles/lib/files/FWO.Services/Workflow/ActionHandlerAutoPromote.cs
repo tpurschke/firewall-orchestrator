@@ -33,16 +33,23 @@ namespace FWO.Services.Workflow
             }
 
             int? toState = decision.ToStateId;
+            long objectId = GetStatefulObjectId(statefulObject, scope);
             if (toState != null && !states.Any(state => state.Id == toState))
             {
+                Log.WriteDebug(kAutoPromoteLogTitle, $"Action '{action.Name}': target state {toState} does not exist; "
+                    + $"{scope} {objectId} remains in state {statefulObject.StateId}.");
                 return;
             }
 
+            int fromState = statefulObject.StateId;
             if (!await wfHandler.AutoPromote(statefulObject, scope, toState))
             {
                 // nothing was moved (e.g. the ticket was changed concurrently), so there is nothing to document
+                Log.WriteDebug(kAutoPromoteLogTitle, $"Action '{action.Name}': {scope} {objectId} was not moved from state {fromState}.");
                 return;
             }
+            Log.WriteDebug(kAutoPromoteLogTitle, $"Action '{action.Name}' moved {scope} {objectId} from state {fromState} "
+                + $"to state {statefulObject.StateId}{(decision.TicketComment == null ? "" : ", with ticket comment")}.");
             await AddAutoPromoteComment(decision.TicketComment);
             if (WfStateAction.HasConfirmUiMessage(action.ExternalParams))
             {
@@ -63,13 +70,35 @@ namespace FWO.Services.Workflow
             }
 
             ConditionalCheckResult checkResult = await EvaluateConditionalAutoPromote(conditionalParams, statefulObject, scope);
+            string checkText = $"{conditionalParams.ToBeCalled} of {scope} {GetStatefulObjectId(statefulObject, scope)} in state {statefulObject.StateId}";
             if (checkResult.Passed)
             {
+                Log.WriteDebug(kAutoPromoteLogTitle, $"{checkText} passed; target: {DescribeTarget(conditionalParams.IfCompliantState)}.");
                 return ConditionalDecision(conditionalParams.IfCompliantState, checkResult.TicketComment, statefulObject);
             }
 
             AutoPromoteDecision? errorDecision = await CheckErrorConditions(conditionalParams, checkResult, statefulObject, scope);
-            return errorDecision ?? ConditionalDecision(conditionalParams.IfNotCompliantState, checkResult.TicketComment, statefulObject);
+            if (errorDecision != null)
+            {
+                Log.WriteDebug(kAutoPromoteLogTitle, $"{checkText} not passed and an error condition applies; "
+                    + $"target: {DescribeTarget(conditionalParams.ErrorState ?? WfStateAction.RemainStateId)} (error state).");
+                return errorDecision;
+            }
+            Log.WriteDebug(kAutoPromoteLogTitle, $"{checkText} not passed; target: {DescribeTarget(conditionalParams.IfNotCompliantState)}.");
+            return ConditionalDecision(conditionalParams.IfNotCompliantState, checkResult.TicketComment, statefulObject);
+        }
+
+        /// <summary>
+        /// Describes a configured target state for the log: a state id, "remain in state" or "automatic".
+        /// </summary>
+        private static string DescribeTarget(int targetState)
+        {
+            return targetState switch
+            {
+                WfStateAction.RemainStateId => "remain in state",
+                WfStateAction.AutomaticStateId => "automatic",
+                _ => $"state {targetState}"
+            };
         }
 
         /// <summary>
@@ -146,14 +175,17 @@ namespace FWO.Services.Workflow
         /// <returns>The ticket comment documenting the timeout, or null when no timeout applies.</returns>
         private async Task<string?> CheckTimeout(ConditionalErrorConditions errorConditions, WfStatefulObject statefulObject, WfObjectScopes scope)
         {
+            long objectId = GetStatefulObjectId(statefulObject, scope);
             if (!errorConditions.HasTimeout)
             {
+                Log.WriteDebug(kAutoPromoteLogTitle, $"No timeout is set for {scope} {objectId}; the error state is not used.");
                 return null;
             }
 
             DateTime? stateEntry = await GetStateEntryTime(statefulObject, scope);
             if (stateEntry is not DateTime enteredAt)
             {
+                Log.WriteDebug(kAutoPromoteLogTitle, $"The time {scope} {objectId} entered state {statefulObject.StateId} is unknown; the timeout does not apply.");
                 return null;
             }
 
@@ -161,6 +193,9 @@ namespace FWO.Services.Workflow
             TimeSpan timeInState = Clock.GetUtcNow().UtcDateTime - enteredAt.ToUniversalTime();
             if (timeInState < TimeSpan.FromMinutes(timeoutMinutes))
             {
+                Log.WriteDebug(kAutoPromoteLogTitle, $"{scope} {objectId} is in state {statefulObject.StateId} since "
+                    + $"{enteredAt.ToString(kCommentDateFormat, CultureInfo.InvariantCulture)} ({(int)timeInState.TotalMinutes} minutes); "
+                    + $"the timeout of {timeoutMinutes} minutes is not reached.");
                 return null;
             }
 

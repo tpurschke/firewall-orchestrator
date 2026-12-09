@@ -14,6 +14,17 @@ namespace FWO.Services.Workflow
     public sealed record RolloutCheckResult(bool Passed, DateTime? ReviewStart, List<int> InvolvedManagementIds, List<int> MissingManagementIds);
 
     /// <summary>
+    /// Completion of one task of a ticket as seen by the rollout check: an implementation task, or the request task
+    /// itself when it has no implementation tasks.
+    /// </summary>
+    /// <param name="RequestTaskId">Id of the request task.</param>
+    /// <param name="ImplementationTaskId">Id of the implementation task, null for a request task without implementation tasks.</param>
+    /// <param name="ManagementId">Management the task was implemented on (that of the request task when the
+    /// implementation task has none), null when unknown.</param>
+    /// <param name="Stop">Stop date of the task, null when it has none.</param>
+    public sealed record RolloutCheckTaskCompletion(long RequestTaskId, long? ImplementationTaskId, int? ManagementId, DateTime? Stop);
+
+    /// <summary>
     /// Management hierarchy and latest successful imports used by the rollout check.
     /// Since 9.0 sub-managements are imported together with their super management, so the import of a
     /// sub-management is the one of its super management.
@@ -59,8 +70,20 @@ namespace FWO.Services.Workflow
         /// <returns>True when such an import exists.</returns>
         public bool IsImportedAfter(int managementId, DateTime since)
         {
+            return GetLatestImportStart(managementId) is DateTime importStart && importStart > since;
+        }
+
+        /// <summary>
+        /// Returns the start of the latest successful import covering the management (that of its super management
+        /// for a sub-management).
+        /// </summary>
+        /// <param name="managementId">Id of the management.</param>
+        /// <returns>The start time, or null when no successful import is known.</returns>
+        public DateTime? GetLatestImportStart(int managementId)
+        {
             return latestImportStartByManagementId.TryGetValue(GetImportManagementId(managementId), out DateTime importStart)
-                && importStart > since;
+                ? importStart
+                : null;
         }
 
         /// <summary>
@@ -108,19 +131,44 @@ namespace FWO.Services.Workflow
         public static List<int> GetInvolvedManagementIds(WfTicket ticket)
         {
             SortedSet<int> managementIds = [];
+            foreach (RolloutCheckTaskCompletion completion in GetTaskCompletions(ticket))
+            {
+                AddManagementId(managementIds, completion.ManagementId);
+            }
+            return [.. managementIds];
+        }
+
+        /// <summary>
+        /// Returns the tasks whose completion the rollout check waits for: the implementation tasks, or the request
+        /// task when it has no implementation tasks.
+        /// </summary>
+        /// <param name="ticket">Ticket with its request and implementation tasks.</param>
+        /// <returns>The completions in the order of the tasks.</returns>
+        public static List<RolloutCheckTaskCompletion> GetTaskCompletions(WfTicket ticket)
+        {
+            List<RolloutCheckTaskCompletion> completions = [];
             foreach (WfReqTask reqTask in ticket.Tasks)
             {
                 if (reqTask.ImplementationTasks.Count == 0)
                 {
-                    AddManagementId(managementIds, reqTask.ManagementId);
+                    completions.Add(new RolloutCheckTaskCompletion(reqTask.Id, null, reqTask.ManagementId, reqTask.Stop));
                     continue;
                 }
-                foreach (WfImplTask implTask in reqTask.ImplementationTasks)
-                {
-                    AddManagementId(managementIds, implTask.ManagementId ?? reqTask.ManagementId);
-                }
+                completions.AddRange(reqTask.ImplementationTasks.Select(implTask =>
+                    new RolloutCheckTaskCompletion(reqTask.Id, implTask.Id, implTask.ManagementId ?? reqTask.ManagementId, implTask.Stop)));
             }
-            return [.. managementIds];
+            return completions;
+        }
+
+        /// <summary>
+        /// Checks whether the completion of the implementation is known from the tasks, i.e. the ticket has tasks
+        /// and every one of them has a stop date. Otherwise the time the ticket entered its state is used.
+        /// </summary>
+        /// <param name="completions">Completions of the tasks of the ticket.</param>
+        /// <returns>True when every task has a stop date.</returns>
+        public static bool IsCompletionKnownFromTasks(List<RolloutCheckTaskCompletion> completions)
+        {
+            return completions.Count > 0 && completions.All(completion => completion.Stop != null);
         }
 
         /// <summary>
@@ -134,24 +182,12 @@ namespace FWO.Services.Workflow
         /// <returns>The review start date, or null when it cannot be determined.</returns>
         public static DateTime? GetReviewStart(WfTicket ticket, DateTime? stateEntry)
         {
-            List<DateTime?> completionDates = [];
-            foreach (WfReqTask reqTask in ticket.Tasks)
-            {
-                if (reqTask.ImplementationTasks.Count == 0)
-                {
-                    completionDates.Add(reqTask.Stop);
-                }
-                else
-                {
-                    completionDates.AddRange(reqTask.ImplementationTasks.Select(implTask => implTask.Stop));
-                }
-            }
-
-            if (completionDates.Count == 0 || completionDates.Any(completionDate => completionDate == null))
+            List<RolloutCheckTaskCompletion> completions = GetTaskCompletions(ticket);
+            if (!IsCompletionKnownFromTasks(completions))
             {
                 return stateEntry;
             }
-            return completionDates.Max();
+            return completions.Max(completion => completion.Stop);
         }
 
         private static void AddManagementId(SortedSet<int> managementIds, int? managementId)

@@ -108,6 +108,7 @@ namespace FWO.Middleware.Server.Services
             WfHandler? wfHandler = await GetWorkflowHandler(phase);
             if (wfHandler?.ActionHandler == null)
             {
+                Log.WriteDebug(kLogTitle, $"Ticket {ticketId}: no workflow environment for phase {phase}; action '{action.Name}' is not performed.");
                 return WhileSetActionResult.Failed;
             }
 
@@ -119,6 +120,7 @@ namespace FWO.Middleware.Server.Services
             }
 
             string? requesterDn = !string.IsNullOrWhiteSpace(ticket.Requester?.Dn) ? ticket.Requester.Dn : ticket.RequesterDn;
+            Log.WriteDebug(kLogTitle, $"Ticket {ticketId} in state {stateId}: performing action '{action.Name}' ({action.Id}) in phase {phase}.");
             await wfHandler.ActionHandler.PerformAction(action, ticket, WfObjectScopes.Ticket, null, ticket.Id, requesterDn);
             return ticket.StateId == stateId ? WhileSetActionResult.Stayed : WhileSetActionResult.Moved;
         }

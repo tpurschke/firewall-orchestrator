@@ -8,6 +8,7 @@ using FWO.Middleware.Server;
 using FWO.Middleware.Server.Jobs;
 using FWO.Middleware.Server.Services;
 using FWO.Services.Workflow;
+using FWO.Test.Helpers;
 using Microsoft.Extensions.Hosting;
 using NUnit.Framework;
 using Quartz;
@@ -224,6 +225,54 @@ namespace FWO.Test
 
             Assert.That(failures, Is.Empty);
             Assert.That(executor.ActionIdsOf(1), Is.EqualTo(kFirstActionOnly));
+        }
+
+        [Test]
+        [NonParallelizable]
+        public async Task Run_LogsStatesTicketsAndTheResultOfEveryAction()
+        {
+            RunnerApiConnection apiConnection = new() { States = CreateStates(), Tickets = CreateTickets(1, 2) };
+            RecordingExecutor executor = new() { Results = { [(2, kFirstActionId)] = WhileSetActionResult.Moved } };
+
+            string log = await ConsoleOutput.CaptureAsync(async () => await new WhileSetActionRunner(apiConnection, executor).Run());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain($"States with 'While set' actions: state {kCheckedState}: 'Action {kFirstActionId}' ({kFirstActionId}), "
+                    + $"'Action {kSecondActionId}' ({kSecondActionId})."));
+                Assert.That(log, Does.Contain($"2 ticket(s) in these states: 1 (state {kCheckedState}), 2 (state {kCheckedState})."));
+                Assert.That(log, Does.Contain($"Ticket 1 in state {kCheckedState}: action 'Action {kFirstActionId}' ({kFirstActionId}) result Stayed."));
+                Assert.That(log, Does.Contain($"Ticket 1 in state {kCheckedState}: action 'Action {kSecondActionId}' ({kSecondActionId}) result Stayed."));
+                Assert.That(log, Does.Contain($"Ticket 2 in state {kCheckedState}: action 'Action {kFirstActionId}' ({kFirstActionId}) result Moved."));
+                Assert.That(log, Does.Not.Contain($"Ticket 2 in state {kCheckedState}: action 'Action {kSecondActionId}'"));
+                Assert.That(log, Does.Contain("Run finished: 2 ticket(s) processed, 0 failure(s)."));
+            });
+        }
+
+        [Test]
+        [NonParallelizable]
+        public async Task Run_WithoutWhileSetActions_LogsThatThereIsNothingToDo()
+        {
+            RunnerApiConnection apiConnection = new() { States = [new WfState { Id = kOtherState }] };
+
+            string log = await ConsoleOutput.CaptureAsync(async () => await new WhileSetActionRunner(apiConnection, new RecordingExecutor()).Run());
+
+            Assert.That(log, Does.Contain("No state has 'While set' actions that are performed; nothing to do."));
+        }
+
+        [Test]
+        [NonParallelizable]
+        public async Task Run_WithoutTicketsInTheStates_LogsNoTickets()
+        {
+            RunnerApiConnection apiConnection = new() { States = CreateStates() };
+
+            string log = await ConsoleOutput.CaptureAsync(async () => await new WhileSetActionRunner(apiConnection, new RecordingExecutor()).Run());
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(log, Does.Contain("0 ticket(s) in these states."));
+                Assert.That(log, Does.Contain("Run finished: 0 ticket(s) processed, 0 failure(s)."));
+            });
         }
 
         [Test]

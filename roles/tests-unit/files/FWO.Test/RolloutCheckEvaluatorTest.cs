@@ -98,6 +98,55 @@ namespace FWO.Test
         }
 
         [Test]
+        public void GetTaskCompletions_ListsImplementationTasksOrRequestTask()
+        {
+            WfReqTask withImplementation = CreateReqTask(9, null, CreateImplTask(2, kImplementationDone), CreateImplTask(null, null));
+            withImplementation.Id = 11;
+            withImplementation.ImplementationTasks[0].Id = 21;
+            withImplementation.ImplementationTasks[1].Id = 22;
+            WfReqTask withoutImplementation = CreateReqTask(5, kStateEntry);
+            withoutImplementation.Id = 12;
+
+            List<RolloutCheckTaskCompletion> completions = RolloutCheckEvaluator.GetTaskCompletions(CreateTicket(withImplementation, withoutImplementation));
+
+            Assert.That(completions, Is.EqualTo(new List<RolloutCheckTaskCompletion>
+            {
+                new(11, 21, 2, kImplementationDone),
+                new(11, 22, 9, null),
+                new(12, null, 5, kStateEntry)
+            }));
+        }
+
+        [Test]
+        public void IsCompletionKnownFromTasks_OnlyWhenEveryTaskHasAStopDate()
+        {
+            List<RolloutCheckTaskCompletion> allStopped = [new(1, 2, 1, kImplementationDone), new(1, 3, 1, kStateEntry)];
+            List<RolloutCheckTaskCompletion> oneOpen = [new(1, 2, 1, kImplementationDone), new(1, 3, 1, null)];
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(RolloutCheckEvaluator.IsCompletionKnownFromTasks(allStopped), Is.True);
+                Assert.That(RolloutCheckEvaluator.IsCompletionKnownFromTasks(oneOpen), Is.False);
+                Assert.That(RolloutCheckEvaluator.IsCompletionKnownFromTasks([]), Is.False);
+            });
+        }
+
+        [Test]
+        public void ImportData_GetLatestImportStart_UsesSuperManagementImport()
+        {
+            List<Management> managements = [new() { Id = 2, Name = "Domain A", SuperManagerId = 1 }];
+            DateTime importStart = kImplementationDone.AddMinutes(5);
+            RolloutCheckImportData importData = new(managements, [CreateImport(1, importStart)]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(importData.GetLatestImportStart(2), Is.EqualTo(importStart));
+                Assert.That(importData.GetLatestImportStart(1), Is.EqualTo(importStart));
+                Assert.That(importData.GetLatestImportStart(3), Is.Null);
+            });
+        }
+
+        [Test]
         public void ImportData_ResolvesSuperManagementAndNames()
         {
             List<Management> managements =

@@ -32,10 +32,12 @@ namespace FWO.Services.Workflow
                     return new ConditionalCheckResult(false);
                 }
 
+                Log.WriteDebug(kRolloutCheckLogTitle, $"Rollout check runs for ticket {ticket.Id} in state {ticket.StateId} "
+                    + $"({scope} {GetStatefulObjectId(statefulObject, scope)}).");
                 DateTime? stateEntry = await GetStateEntryTime(statefulObject, scope);
                 RolloutCheckImportData importData = await LoadRolloutCheckImportData(ticket);
                 RolloutCheckResult result = RolloutCheckEvaluator.Evaluate(ticket, importData, stateEntry);
-                LogRolloutCheckResult(ticket, result);
+                LogRolloutCheckResult(ticket, importData, result, checkResultLabel);
                 await AttachCheckResultLabel(ticket.Tasks, checkResultLabel, result.Passed);
                 return new ConditionalCheckResult(result.Passed, RolloutCheckComment.Build(wfHandler.userConfig, result, importData));
             }
@@ -59,18 +61,23 @@ namespace FWO.Services.Workflow
             List<int> importManagementIds = [.. involvedManagementIds.Select(hierarchy.GetImportManagementId).Distinct().Order()];
             List<ImportControl> latestImports = await apiConnection.SendQueryAsync<List<ImportControl>>(ImportQueries.getLatestSuccessfulImports,
                 new { mgmIds = importManagementIds, importTypeIds = kRolloutCheckImportTypeIds }) ?? [];
+            Log.WriteDebug(kRolloutCheckLogTitle, $"Ticket {ticket.Id}: involved managements {string.Join(", ", involvedManagementIds)}, "
+                + $"latest successful imports (import types {string.Join(", ", kRolloutCheckImportTypeIds)}) read for managements "
+                + $"{string.Join(", ", importManagementIds)}, {latestImports.Count} found.");
             return new RolloutCheckImportData(managements, latestImports);
         }
 
-        private static void LogRolloutCheckResult(WfTicket ticket, RolloutCheckResult result)
+        /// <summary>
+        /// Logs the result: an info message when the check passed, and in debug builds the details every result
+        /// depends on (review start, stop dates of the tasks, latest import of each involved management).
+        /// </summary>
+        private static void LogRolloutCheckResult(WfTicket ticket, RolloutCheckImportData importData, RolloutCheckResult result, string checkResultLabel)
         {
             if (result.Passed)
             {
                 Log.WriteInfo(kRolloutCheckLogTitle, $"Ticket {ticket.Id}: all involved managements imported after {result.ReviewStart}.");
-                return;
             }
-            Log.WriteDebug(kRolloutCheckLogTitle, $"Ticket {ticket.Id} waits for the import of managements " +
-                $"{string.Join(", ", result.MissingManagementIds)} after {result.ReviewStart?.ToString() ?? "an unknown implementation end"}.");
+            Log.WriteDebug(kRolloutCheckLogTitle, RolloutCheckLogText.Build(ticket, importData, result, checkResultLabel));
         }
     }
 }
