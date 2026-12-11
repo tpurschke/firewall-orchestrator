@@ -93,6 +93,9 @@ namespace FWO.Test
         public bool ThrowOnDelete { get; set; }
         public Exception? ReadException { get; set; }
 
+        /// <summary>Raised by every modification, if set.</summary>
+        public Exception? ModifyException { get; set; }
+
         public Task BindAsync(string user, string password)
         {
             BindCalls.Add((user, password));
@@ -159,7 +162,7 @@ namespace FWO.Test
         public Task ModifyAsync(string distinguishedName, LdapModification[] mods)
         {
             ModifyCalls.Add((distinguishedName, mods));
-            return Task.CompletedTask;
+            return ModifyException == null ? Task.CompletedTask : Task.FromException(ModifyException);
         }
 
         public Task RenameAsync(string distinguishedName, string newRdn, bool deleteOldRdn)

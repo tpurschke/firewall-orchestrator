@@ -102,8 +102,8 @@ including the internal LDAP, and newer 389 Directory Server), `nsUniqueId` (389 
 
 A session consists of a short-lived access token (JWT, `accessTokenLifetime`, default 1 hour) and a refresh token
 (`refreshTokenLifetime`, default 1 day). Every refresh rebuilds the user's roles, tenant and ownerships from the
-directories. When an administrator reduces the permissions of a user, the sessions of the affected local users are
-ended at once instead of when their access tokens expire:
+directories. When an administrator reduces the permissions of a user, or a password is changed or reset, the sessions
+of the affected local users are ended at once instead of when their access tokens expire:
 
 | Change | Ended sessions |
 |---|---|
@@ -112,6 +112,8 @@ ended at once instead of when their access tokens expire:
 | Remove a user or group from a role (`DELETE api/Role/User`) | the user's, or those of all members of the group including nested groups |
 | Remove a user or group from a group (`DELETE api/Group/User`) | the user's, or those of all members of the removed group |
 | Delete a group (`DELETE api/Group`) | those of all members of the group |
+| Change a password (`PATCH api/User/EditPassword`) | the user's; if users change their own password, the session named by `currentRefreshToken` stays live (the UI sends its own) |
+| Reset a password (`PATCH api/User/ResetPassword`) | the user's |
 
 Ending a session revokes all refresh tokens of the user, which is written to the audit log ("Session Revocation").
 Every UI session asks the middleware every 30 seconds whether its refresh token is still live

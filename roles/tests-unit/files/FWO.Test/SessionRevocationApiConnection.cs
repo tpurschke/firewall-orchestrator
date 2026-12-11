@@ -17,6 +17,9 @@ namespace FWO.Test
         /// <summary>User ids of each revocation, in the order of the revocations.</summary>
         public List<List<int>> RevokedUserIds { get; } = [];
 
+        /// <summary>User id and kept token hash of each revocation that keeps one session, in the order of the revocations.</summary>
+        public List<(int UserId, string KeptTokenHash)> KeptSessionRevocations { get; } = [];
+
         /// <summary>Raised by the user query, if set.</summary>
         public Exception? UserQueryException { get; set; }
 
@@ -51,6 +54,15 @@ namespace FWO.Test
                 }
                 List<int> userIds = [.. Variable<IEnumerable<int>>(variables, "userIds")];
                 RevokedUserIds.Add(userIds);
+                return new ReturnId { AffectedRows = RevokedRows };
+            }
+            if (query == AuthQueries.revokeOtherRefreshTokensOfUser)
+            {
+                if (RevocationException != null)
+                {
+                    throw RevocationException;
+                }
+                KeptSessionRevocations.Add((Variable<int>(variables, "userId"), Variable<string>(variables, "keptTokenHash")));
                 return new ReturnId { AffectedRows = RevokedRows };
             }
             if (query == AuthQueries.getRefreshToken)
