@@ -5885,6 +5885,8 @@ INSERT INTO txt VALUES ('E8019', 'German',  'Der Antrag wurde zwischenzeitlich g
 INSERT INTO txt VALUES ('E8019', 'English', 'The request was changed in the meantime. Its new state was therefore not saved, and the actions of that state were not executed. Please reload the request.');
 INSERT INTO txt VALUES ('E8020', 'German',  'F&uuml;r ein in Workflows ignoriertes Ziel kann kein neuer Implementierungs-Auftrag angelegt werden.');
 INSERT INTO txt VALUES ('E8020', 'English', 'A new implementation task cannot be created for a target ignored in workflows.');
+INSERT INTO txt VALUES ('E8021', 'German',  'Die Aufgabe kann in dieser Phase nicht mehr ge&auml;ndert oder gel&ouml;scht werden: Sie wurde zwischenzeitlich weitergeleitet oder hat bereits Implementierungs-Auftr&auml;ge. Der Antrag wurde neu geladen.');
+INSERT INTO txt VALUES ('E8021', 'English', 'The task can no longer be changed or deleted in this phase: it was promoted in the meantime or already has implementation tasks. The request has been reloaded.');
 
 INSERT INTO txt VALUES ('E8101', 'German',  'Email-Versand kann nicht getestet werden, da der aktuell angemeldete Nutzer keine Email-Adresse hinterlegt hat.');
 INSERT INTO txt VALUES ('E8101', 'English', 'Sending of emails cannot be tested because the logged-in user does not have an email address.');

@@ -39704,6 +39704,21 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "workflow_configuration_phases",
+                  "using": {
+                    "manual_configuration": {
+                      "column_mapping": {
+                        "task_type": "task_type"
+                      },
+                      "insertion_order": null,
+                      "remote_table": {
+                        "name": "workflow_configuration_phase",
+                        "schema": "request"
+                      }
+                    }
+                  }
                 }
               ],
               "insert_permissions": [
@@ -39732,6 +39747,46 @@
                             "locked": {
                               "_eq": true
                             }
+                          }
+                        },
+                        {
+                          "workflow_configuration_phases": {
+                            "_and": [
+                              {
+                                "phase": {
+                                  "_eq": "approval"
+                                }
+                              },
+                              {
+                                "workflow_configuration": {
+                                  "is_active": {
+                                    "_eq": true
+                                  }
+                                }
+                              },
+                              {
+                                "state_matrix_phase": {
+                                  "_and": [
+                                    {
+                                      "lowest_input_state": {
+                                        "_clte": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "lowest_end_state": {
+                                        "_cgt": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
                           }
                         }
                       ]
@@ -40390,6 +40445,51 @@
                             "locked": {
                               "_eq": true
                             }
+                          }
+                        },
+                        {
+                          "workflow_configuration_phases": {
+                            "_and": [
+                              {
+                                "phase": {
+                                  "_eq": "approval"
+                                }
+                              },
+                              {
+                                "workflow_configuration": {
+                                  "is_active": {
+                                    "_eq": true
+                                  }
+                                }
+                              },
+                              {
+                                "state_matrix_phase": {
+                                  "_and": [
+                                    {
+                                      "lowest_input_state": {
+                                        "_clte": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "lowest_end_state": {
+                                        "_cgt": [
+                                          "$",
+                                          "state_id"
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "_not": {
+                            "impltasks": {}
                           }
                         }
                       ]
