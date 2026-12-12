@@ -121,6 +121,13 @@ Every UI session asks the middleware every 30 seconds whether its refresh token 
 server. A session that has ended is sent to the login page; the user logs in again and gets the reduced permissions,
 or cannot log in any more.
 
+A refresh also reads the account state of the user's directory entry. If the directory marks the account as
+disabled (Active Directory `userAccountControl` flag ACCOUNTDISABLE), locked by an administrator (OpenLDAP
+`pwdAccountLockedTime` of `000001010000Z`, 389 Directory Server `nsAccountLock: true`) or expired (Active Directory
+`accountExpires`, OpenLDAP `pwdEndTime`), the refresh is refused and all sessions of the user are ended. The same check
+refuses a delegated token for such a user. A lockout after failed password attempts does not end the sessions: it ends
+on its own, and anyone who knows the user name can cause it.
+
 The middleware cannot withdraw an access token that it has already issued. Until it expires, such a token still
 works for direct calls to the GraphQL API and the middleware REST API. Keep `accessTokenLifetime` short if this
 matters. Changes made directly in an external directory are not noticed: they take effect at the next token refresh

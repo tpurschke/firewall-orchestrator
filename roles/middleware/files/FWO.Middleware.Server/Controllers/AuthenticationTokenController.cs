@@ -2,6 +2,7 @@ using FWO.Api.Client;
 using FWO.Api.Client.ExceptionHandling;
 using FWO.Api.Client.Queries;
 using FWO.Basics;
+using FWO.Basics.Exceptions;
 using FWO.Data;
 using FWO.Data.Middleware;
 using FWO.Logging;
@@ -561,6 +562,9 @@ namespace FWO.Middleware.Server.Controllers
             // is declared in.
             string auditIdentity = "";
 
+            // Owner of the token, known once it is validated, so that a disabled account can end all of its sessions.
+            int tokenUserId = 0;
+
             try
             {
                 AuthManager authManager = new(jwtWriter, ldaps, apiConnection, tokenLifetimeProvider);
@@ -572,6 +576,7 @@ namespace FWO.Middleware.Server.Controllers
                 {
                     return Unauthorized("Invalid or expired refresh token");
                 }
+                tokenUserId = tokenInfo.UserId;
 
                 UiUser[] users = await apiConnection.SendQueryAsync<UiUser[]>(AuthQueries.getUserByDbId, new { userId = tokenInfo.UserId });
                 UiUser? storedUser = users.FirstOrDefault();
@@ -618,6 +623,13 @@ namespace FWO.Middleware.Server.Controllers
                 // Raised while rebuilding the user, before the refresh token is consumed, so the client keeps a
                 // token that still works and must be told to retry rather than to log in again.
                 return CapacityResult(new LoginCapacityException(exception.Message, StatusCodes.Status503ServiceUnavailable));
+            }
+            catch (AccountDisabledException exception)
+            {
+                // The directory disabled, locked or expired the account: no session of the user may continue.
+                WriteAudit(nameof(RefreshToken), $"Refresh refused for local user id {tokenUserId}: {exception.Message}");
+                await new UserSessionRevocation(apiConnection, ldaps).RevokeSessionsOfUser(tokenUserId, $"Account of local user id {tokenUserId} is no longer usable");
+                return Unauthorized(exception.Message);
             }
             catch (AuthenticationException exception)
             {

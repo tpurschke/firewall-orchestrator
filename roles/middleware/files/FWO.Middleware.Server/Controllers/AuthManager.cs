@@ -84,6 +84,7 @@ namespace FWO.Middleware.Server.Controllers
         /// one deadline so that slow directories cannot hold the request.
         /// </summary>
         /// <exception cref="AuthenticationException">Thrown if the credentials are invalid.</exception>
+        /// <exception cref="FWO.Basics.Exceptions.AccountDisabledException">Thrown if the directory marks the account as disabled, locked by an administrator or expired.</exception>
         /// <exception cref="LoginCapacityException">Thrown if the directories are busy or did not answer in time.</exception>
         private async Task<(LdapEntry, Ldap)> ResolveDirectoryContextAsync(UiUser user, bool validatePassword, int boundLdapId, CancellationToken cancellationToken)
         {
@@ -93,6 +94,9 @@ namespace FWO.Middleware.Server.Controllers
             {
                 // Retrieve ldap entry for user (throws exception if credentials are invalid)
                 (LdapEntry ldapUser, Ldap ldap) = await AuthenticateInAnyLdap(user, validatePassword, boundLdapId, deadline.Token);
+
+                // a refresh or a delegated token does not bind as the user, so the directory does not refuse a disabled account
+                LdapAccountState.ThrowIfDisabled(ldapUser, DateTime.UtcNow);
 
                 // Get dn and immutable directory object id of user
                 user.Dn = ldapUser.Dn;

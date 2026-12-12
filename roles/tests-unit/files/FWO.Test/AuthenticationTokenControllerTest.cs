@@ -415,6 +415,93 @@ namespace FWO.Test
         }
 
         /// <summary>
+        /// A refresh does not bind as the user, so the directory does not refuse a disabled account: the middleware
+        /// must refuse it and end every session of the user, not only the refreshing one.
+        /// </summary>
+        [Test]
+        public async Task RefreshToken_ForDisabledAccount_IsRefusedAndEndsAllSessionsOfTheUser()
+        {
+            List<string> queries = [];
+            List<int> revokedUserIds = [];
+            RecordingApiConnection apiConnection = CreateRefreshApiConnection(queries, revokedUserIds);
+            RecordingLdapClient ldapClient = CreateRefreshLdapClient();
+            ldapClient.ReadResultsByDn[kRoleUserDn] = LdapTestSupport.CreateEntry(kRoleUserDn,
+                new LdapAttribute("cn", kLoginUserCn), new LdapAttribute(LdapAccountState.kUserAccountControl, "514"));
+            AuthenticationTokenController controller = CreateController([CreateAuthLdap(ldapClient)], apiConnection);
+
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "disabled-account-token" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<UnauthorizedObjectResult>());
+                Assert.That(revokedUserIds, Is.EqualTo(new List<int> { 7 }));
+                Assert.That(queries, Does.Not.Contain(AuthQueries.storeRefreshToken));
+            });
+        }
+
+        /// <summary>
+        /// A lockout after failed password attempts ends on its own and can be caused by anyone who knows the user
+        /// name, so it must not end the sessions of the user.
+        /// </summary>
+        [Test]
+        public async Task RefreshToken_ForTemporarilyLockedOutAccount_StillRotates()
+        {
+            List<string> queries = [];
+            List<int> revokedUserIds = [];
+            RecordingApiConnection apiConnection = CreateRefreshApiConnection(queries, revokedUserIds);
+            RecordingLdapClient ldapClient = CreateRefreshLdapClient();
+            ldapClient.ReadResultsByDn[kRoleUserDn] = LdapTestSupport.CreateEntry(kRoleUserDn,
+                new LdapAttribute("cn", kLoginUserCn), new LdapAttribute(LdapAccountState.kPwdAccountLockedTime, "20261211101500Z"));
+            AuthenticationTokenController controller = CreateController([CreateAuthLdap(ldapClient)], apiConnection);
+
+            ActionResult<TokenPair> result = await RefreshAsync(controller, new RefreshTokenRequest { RefreshToken = "locked-out-account-token" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(result.Result, Is.TypeOf<OkObjectResult>());
+                Assert.That(revokedUserIds, Is.Empty);
+                Assert.That(queries, Does.Contain(AuthQueries.storeRefreshToken));
+            });
+        }
+
+        private static RecordingApiConnection CreateRefreshApiConnection(List<string> queries, List<int> revokedUserIds)
+        {
+            return new RecordingApiConnection
+            {
+                Responder = (query, variables, resultType) =>
+                {
+                    lock (queries)
+                    {
+                        queries.Add(query);
+                    }
+                    if (query == AuthQueries.getRefreshToken)
+                    {
+                        return kRefreshTokenUserId7;
+                    }
+                    if (query == AuthQueries.getUserByDbId)
+                    {
+                        return kLoginUserResult;
+                    }
+                    if (query == AuthQueries.revokeRefreshTokensOfUsers)
+                    {
+                        object? userIds = variables?.GetType().GetProperty("userIds")?.GetValue(variables);
+                        revokedUserIds.AddRange(userIds as IEnumerable<int> ?? []);
+                        return new ReturnId { AffectedRows = 1 };
+                    }
+                    if (query == AuthQueries.revokeRefreshToken)
+                    {
+                        return new ReturnId { AffectedRows = 1 };
+                    }
+                    if (query == AuthQueries.storeRefreshToken)
+                    {
+                        return new ReturnIdWrapper();
+                    }
+                    return QueryResponse(query, resultType);
+                }
+            };
+        }
+
+        /// <summary>
         /// A caller that disconnects while queued behind another refresh with the same token
         /// must stop waiting, give its place back and not be logged as a failed refresh.
         /// </summary>
